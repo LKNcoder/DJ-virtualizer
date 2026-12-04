@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.vite/
+public/mediapipe/
+public/tfjs-models/
+.DS_Store
+*.log
+.env
+.env.*

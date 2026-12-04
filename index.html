@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DJ VIRTUALIZER — 3D Turntablism &amp; Rane Performer Studio</title>
+    <meta
+      name="description"
+      content="DJ Virtualizer: 3D virtual turntablism studio with Mixamo GLB retargeting, dual-camera 3D triangulation, zero-app phone WebRTC streaming, USB MIDI contact pinning, and Rane Performer booth."
+    />
+    <link rel="stylesheet" href="/src/styles/main.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- Top Hardware Studio Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="brand">
+            <span class="brand-mark"></span>
+            <h1>DJ VIRTUALIZER</h1>
+          </div>
+
+          <div class="segmented" id="source-mode-group" role="tablist" aria-label="Input Source">
+            <button class="seg-btn active" data-mode="demo" id="btn-mode-demo">Demo Scratch</button>
+            <button class="seg-btn" data-mode="video" id="btn-mode-video">Video (.mp4)</button>
+            <button class="seg-btn" data-mode="camera" id="btn-mode-camera">Live Cam</button>
+          </div>
+        </div>
+
+        <div class="topbar-center">
+          <button class="icon-btn" id="btn-play-pause" title="Play / Pause (Space)">
+            <span id="play-icon">❚❚</span>
+            <span id="play-label">Playing</span>
+          </button>
+
+          <button class="icon-btn" id="btn-demo-audio" title="Toggle Demo Scratch Beat Audio">
+            <span id="audio-dot" class="dot muted"></span>
+            <span>Demo Audio</span>
+          </button>
+
+          <div class="transport-wrap hidden" id="video-transport">
+            <input type="range" id="video-scrubber" min="0" max="100" step="0.05" value="0" />
+            <span class="mono-readout" id="video-time-label">00:00 / 00:00</span>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <label class="action-btn" for="input-glb" title="Load Custom Mixamo Robot .GLB">
+            Load .GLB
+          </label>
+          <input type="file" id="input-glb" accept=".glb,.gltf" hidden />
+
+          <label class="action-btn" for="input-video" title="Load Front Performance Video .MP4">
+            Load .MP4
+          </label>
+          <input type="file" id="input-video" accept="video/*" hidden />
+
+          <button class="record-btn" id="btn-record-video" title="Record 60fps Video with Synced Audio">
+            <span class="rec-dot"></span>
+            <span id="rec-label">Rec Video</span>
+          </button>
+
+          <button class="icon-btn" id="btn-toggle-sidebar" title="Toggle Inspector Panel">
+            Inspector
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Workspace -->
+      <main class="workspace">
+        <!-- 3D WebGL Stage -->
+        <section class="stage-pane" id="stage-pane">
+          <canvas id="stage-canvas"></canvas>
+          <canvas id="stage-overlay-canvas"></canvas>
+
+          <!-- Top-Left Telemetry Strip -->
+          <div class="stage-hud-top">
+            <div class="hud-chip">
+              <span class="hud-label">FPS</span>
+              <span class="hud-val mono-readout" id="hud-fps">60</span>
+            </div>
+            <div class="hud-chip">
+              <span class="hud-label">CAM</span>
+              <span class="hud-val" id="hud-cam">Main Booth</span>
+            </div>
+            <div class="hud-chip" id="hud-track-chip">
+              <span class="dot active" id="hud-track-dot"></span>
+              <span class="hud-val" id="hud-track-status">Demo Routine (94 BPM)</span>
+            </div>
+            <div class="hud-chip rec-chip hidden" id="hud-rec-chip">
+              <span class="rec-dot pulse"></span>
+              <span class="hud-val mono-readout" id="hud-rec-timer">REC 00:00</span>
+            </div>
+          </div>
+
+          <!-- Bottom Virtual Camera Director Bar -->
+          <div class="camera-bar">
+            <div class="camera-shots" id="camera-shots-strip"></div>
+            <div class="camera-controls">
+              <button class="mini-btn" id="btn-cam-transition" title="Switch between Hard Cut and Smooth Glide">
+                Cut
+              </button>
+              <button class="mini-btn" id="btn-auto-director" title="Auto-cut between camera angles">
+                Auto-Dir: Off
+              </button>
+            </div>
+          </div>
+
+          <!-- Drag & Drop Overlay -->
+          <div class="drop-overlay hidden" id="drop-overlay">
+            <div class="drop-box">
+              <p class="drop-title">Drop files to load locally</p>
+              <p class="drop-sub">.GLB Robot Avatar &middot; .MP4 Performance Video &middot; .MID Controller Track</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Hardware Inspector Sidebar -->
+        <aside class="inspector" id="inspector-panel">
+          <nav class="inspector-tabs" role="tablist">
+            <button class="tab-btn active" data-tab="track">Track</button>
+            <button class="tab-btn" data-tab="rig">Rig &amp; .GLB</button>
+            <button class="tab-btn" data-tab="deck">Rane Deck</button>
+            <button class="tab-btn" data-tab="export">Export</button>
+          </nav>
+
+          <div class="inspector-body">
+            <!-- TAB 1: TRACKING & PLATTER CALIBRATION -->
+            <div class="tab-panel active" id="tab-track">
+              <div class="panel-section">
+                <div class="section-head">
+                  <h2>Front Camera (Body &amp; Height)</h2>
+                  <span class="badge mono-readout" id="mp-status-badge">Idle</span>
+                </div>
+
+                <div class="video-preview-wrap" id="video-preview-wrap">
+                  <video id="source-video" playsinline muted loop crossorigin="anonymous"></video>
+                  <canvas id="preview-overlay-canvas" width="640" height="360"></canvas>
+                  <div class="preview-empty" id="preview-empty">
+                    Drop or load an <strong>.MP4</strong>, switch to <strong>Live Cam</strong>, or pair your phones below via QR code.
+                  </div>
+                </div>
+
+                <div class="track-indicators">
+                  <span class="ind"><i class="dot" id="ind-pose"></i>Pose</span>
+                  <span class="ind"><i class="dot" id="ind-lhand"></i>L-Hand</span>
+                  <span class="ind"><i class="dot" id="ind-rhand"></i>R-Hand</span>
+                  <span class="ind"><i class="dot" id="ind-platter"></i>Platters</span>
+                </div>
+              </div>
+
+              <div class="panel-section">
+                <div class="section-head">
+                  <h2>Dual-Cam: Overhead &amp; Phone Pair</h2>
+                  <span class="badge mono-readout" id="dual-cam-status">Single Cam</span>
+                </div>
+
+                <div class="btn-row">
+                  <button class="sub-btn primary-sub" id="btn-pair-phones" title="Stream your Galaxy J3 & J7 rear cameras over local Wi-Fi straight into Chrome — zero third-party apps!">
+                    Pair Phones (QR)
+                  </button>
+                  <label class="sub-btn" for="input-overhead-video" title="Load a 2nd overhead .MP4 video for true 3D (X, Z) hand & platter lock">
+                    Overhead .MP4
+                  </label>
+                  <input type="file" id="input-overhead-video" accept="video/*" hidden />
+                </div>
+
+                <div id="qr-pairing-drawer" class="qr-drawer hidden">
+                  <div class="qr-grid">
+                    <div class="qr-card">
+                      <canvas id="qr-front-canvas"></canvas>
+                      <span class="qr-label">1. Front Phone (J3)</span>
+                    </div>
+                    <div class="qr-card">
+                      <canvas id="qr-overhead-canvas"></canvas>
+                      <span class="qr-label">2. Overhead Phone (J7)</span>
+                    </div>
+                  </div>
+                  <p class="helper-copy mono-readout" id="qr-room-label">Room: ---- (Scan with Chrome on same Wi-Fi)</p>
+                </div>
+
+                <div id="overhead-preview-box" class="hidden">
+                  <div class="video-preview-wrap" id="overhead-preview-wrap" style="margin-top:6px;">
+                    <video id="overhead-video" playsinline muted loop crossorigin="anonymous"></video>
+                    <canvas id="overhead-overlay-canvas" width="640" height="360"></canvas>
+                  </div>
+                  <div class="btn-row" style="margin-top:6px;">
+                    <button class="sub-btn primary-sub" id="btn-calibrate-overhead" title="Click the 4 corners of the Rane Performer inside the Overhead video">
+                      Calibrate Overhead (4)
+                    </button>
+                    <button class="sub-btn" id="btn-clap-sync" title="Automatically sync Front & Overhead .MP4 files using audio clap cross-correlation">
+                      Auto Clap-Sync
+                    </button>
+                  </div>
+                  <div class="slider-row" id="overhead-sync-row">
+                    <label for="slider-overhead-offset">Overhead Sync Offset</label>
+                    <span class="mono-readout" id="val-overhead-offset">0.00s</span>
+                    <input type="range" id="slider-overhead-offset" min="-5.0" max="5.0" step="0.01" value="0.00" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="panel-section">
+                <div class="section-head">
+                  <h2>Controller &amp; Platter Lock</h2>
+                  <label class="inline-check" title="Highlight detected white-stripe pixels in green inside each platter ring">
+                    <input type="checkbox" id="chk-stripe-mask" checked />
+                    Mask
+                  </label>
+                </div>
+                <button class="full-btn primary-sub" id="btn-calibrate-deck" title="Click the 4 corners of your real Rane Performer faceplate: 1 Far-Left (DJ side), 2 Far-Right, 3 Near-Right (Cam side), 4 Near-Left">
+                  Calibrate Performer (4 Corners)
+                </button>
+                <div class="btn-row">
+                  <button class="sub-btn" id="btn-pick-deck-l">Nudge Deck 1</button>
+                  <button class="sub-btn" id="btn-pick-deck-r">Nudge Deck 2</button>
+                  <button class="sub-btn" id="btn-clear-decks">Clear</button>
+                </div>
+
+                <div class="field-row">
+                  <label for="sel-marker-mode">Platter Cue Marker</label>
+                  <select id="sel-marker-mode">
+                    <option value="white">White Stripe (Luminance)</option>
+                    <option value="green">Neon Green Tape (Chroma)</option>
+                    <option value="magenta">Magenta / Pink Tape (Chroma)</option>
+                  </select>
+                </div>
+
+                <div class="slider-row">
+                  <label for="slider-stripe-thresh">Marker Sensitivity</label>
+                  <span class="mono-readout" id="val-stripe-thresh">175</span>
+                  <input type="range" id="slider-stripe-thresh" min="110" max="245" step="1" value="175" />
+                </div>
+
+                <div class="slider-row">
+                  <label for="slider-platter-radius">Manual Ring Width</label>
+                  <span class="mono-readout" id="val-platter-radius">11%</span>
+                  <input type="range" id="slider-platter-radius" min="0.03" max="0.24" step="0.005" value="0.11" />
+                </div>
+
+                <div class="slider-row">
+                  <label for="slider-platter-ellipse">Manual Ring Tilt</label>
+                  <span class="mono-readout" id="val-platter-ellipse">48%</span>
+                  <input type="range" id="slider-platter-ellipse" min="0.22" max="1.0" step="0.02" value="0.48" />
+                </div>
+              </div>
+
+              <div class="panel-section">
+                <div class="section-head">
+                  <h2>Stage Overlay &amp; Parity Sync</h2>
+                  <label class="inline-check" title="Show Amber (Video) vs Lime (3D Robot) skeleton diff & pixel error over the 3D stage">
+                    <input type="checkbox" id="chk-stage-diff" checked />
+                    Diff
+                  </label>
+                </div>
+
+                <div class="btn-row">
+                  <button class="sub-btn primary-sub" id="btn-auto-align-stage" title="Snap the translucent video layer directly onto the 3D Rane Performer using your 4-corner calibration">
+                    Auto-Align Deck
+                  </button>
+                  <button class="sub-btn primary-sub" id="btn-match-robot-scale" title="Automatically scale & match the 3D robot's shoulders 1:1 to your real video shoulders">
+                    Match Robot Size
+                  </button>
+                  <button class="sub-btn" id="btn-reset-parity" title="Reset overlay alignment & closed-loop parity servo">
+                    Reset
+                  </button>
+                </div>
+
+                <div class="btn-row">
+                  <button class="sub-btn primary-sub" id="btn-bake-video" title="Pre-track every frame of your .MP4 (Pose + 21-pt Hands + Platters) so playback & recording run with 0.0ms lag!">
+                    Bake 0ms Track (.MP4)
+                  </button>
+                  <button class="sub-btn" id="btn-clear-bake" title="Return to live real-time tracking">
+                    Live
+                  </button>
+                </div>
+
+                <div class="slider-row">
+                  <label for="slider-stage-opacity">Video Layer Opacity</label>
+                  <span class="mono-readout" id="val-stage-opacity">0%</span>
+                  <input type="range" id="slider-stage-opacity" min="0" max="1" step="0.02" value="0" />
+                </div>
+
+                <div class="slider-row">
+                  <label for="slider-cam-fov">Camera Lens FOV</label>
+                  <span class="mono-readout" id="val-cam-fov">39°</span>
+                  <input type="range" id="slider-cam-fov" min="26" max="65" step="1" value="39" />
+                </div>
+
+                <div class="slider-row">
+                  <label for="slider-parity-strength">Parity Servo Sync</label>
+                  <span class="mono-readout" id="val-parity-strength">0%</span>
+                  <input type="range" id="slider-parity-strength" min="0" max="1" step="0.05" value="0" />
+                </div>
+
+                <div class="slider-row">
+                  <label for="slider-stage-scale">Layer Scale</label>
+                  <span class="mono-readout" id="val-stage-scale">100%</span>
+                  <input type="range" id="slider-stage-scale" min="0.45" max="2.20" step="0.01" value="1.00" />
+                </div>
+
+                <div class="slider-row">
+                  <label for="slider-stage-ox">Layer Offset X</label>
+                  <span class="mono-readout" id="val-stage-ox">0%</span>
+                  <input type="range" id="slider-stage-ox" min="-0.50" max="0.50" step="0.005" value="0.00" />
+                </div>
+
+                <div class="slider-row">
+                  <label for="slider-stage-oy">Layer Offset Y</label>
+                  <span class="mono-readout" id="val-stage-oy">0%</span>
+                  <input type="range" id="slider-stage-oy" min="-0.50" max="0.50" step="0.005" value="0.00" />
+                </div>
+              </div>
+
+              <div class="panel-section">
+                <div class="section-head">
+                  <h2>Body, Hand &amp; Arm Mapping</h2>
+                  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                    <label class="inline-check" title="Pin nearest hand directly onto active 3D crossfader/pads when live USB MIDI fires">
+                      <input type="checkbox" id="chk-midi-pin" checked />
+                      MIDI Pin
+                    </label>
+                    <label class="inline-check" title="Snap nearest hand onto the vinyl surface whenever a platter spins backwards or scratches">
+                      <input type="checkbox" id="chk-scratch-snap" checked />
+                      Scratch-Snap
+                    </label>
+                    <label class="inline-check" title="Automatically slide crossfader when a tracked hand moves in the center mixer zone">
+                      <input type="checkbox" id="chk-hand-xf" checked />
+                      Hand→XF
+                    </label>
+                    <label class="inline-check">
+                      <input type="checkbox" id="chk-mirror-x" />
+                      Mirror
+                    </label>
+                  </div>
+                </div>
+
+                <div class="btn-row">
+                  <button class="sub-btn" id="btn-recenter-body" title="Zero your neutral standing center for left/right stepping">
+                    Recenter Standing Position
+                  </button>
+                </div>
+
+                <div class="slider-row">
+                  <label for="slider-smooth">One-Euro Snappiness</label>
+                  <span class="mono-readout" id="val-smooth">86%</span>
+                  <input type="range" id="slider-smooth" min="0" max="1" step="0.02" value="0.86" />
+                </div>
+
+                <div class="slider-row">
+                  <label for="slider-reach-x">Arm Span Scale (X)</label>
+                  <span class="mono-readout" id="val-reach-x">1.00</span>
+                  <input type="range" id="slider-reach-x" min="0.50" max="1.60" step="0.02" value="1.00" />
+                </div>
+
+                <div class="slider-row">
+                  <label for="slider-base-y">Hand Height Offset (Y)</label>
+                  <span class="mono-readout" id="val-base-y">1.00</span>
+                  <input type="range" id="slider-base-y" min="0.82" max="1.22" step="0.01" value="1.00" />
+                </div>
+
+                <div class="slider-row">
+                  <label for="slider-depth-z">Forward Reach (Z)</label>
+                  <span class="mono-readout" id="val-depth-z">0.00</span>
+                  <input type="range" id="slider-depth-z" min="-0.22" max="0.18" step="0.01" value="0.00" />
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB 2: RIG & CUSTOM GLB -->
+            <div class="tab-panel" id="tab-rig">
+              <div class="panel-section">
+                <div class="section-head">
+                  <h2>Active Robot Avatar</h2>
+                </div>
+                <p class="asset-name mono-readout" id="avatar-name-label">Built-in DJ Automaton</p>
+                <div class="btn-row">
+                  <label class="sub-btn primary-sub" for="input-glb">Load Custom .GLB</label>
+                  <button class="sub-btn" id="btn-reset-avatar">Built-in Robot</button>
+                </div>
+              </div>
+
+              <div class="panel-section">
+                <div class="section-head">
+                  <h2>Booth Alignment</h2>
+                </div>
+                <div class="slider-row">
+                  <label for="slider-avatar-scale">Robot Scale</label>
+                  <span class="mono-readout" id="val-avatar-scale">1.00x</span>
+                  <input type="range" id="slider-avatar-scale" min="0.65" max="1.35" step="0.01" value="1.00" />
+                </div>
+                <div class="slider-row">
+                  <label for="slider-avatar-y">Stand Height (Y)</label>
+                  <span class="mono-readout" id="val-avatar-y">0.00m</span>
+                  <input type="range" id="slider-avatar-y" min="-0.35" max="0.35" step="0.01" value="0.00" />
+                </div>
+                <div class="slider-row">
+                  <label for="slider-avatar-z">Distance Behind Deck (Z)</label>
+                  <span class="mono-readout" id="val-avatar-z">-0.38m</span>
+                  <input type="range" id="slider-avatar-z" min="-0.75" max="-0.22" step="0.01" value="-0.38" />
+                </div>
+                <div class="slider-row">
+                  <label for="slider-deck-clamp">Vinyl Surface Floor (Y)</label>
+                  <span class="mono-readout" id="val-deck-clamp">1.02m</span>
+                  <input type="range" id="slider-deck-clamp" min="0.92" max="1.15" step="0.005" value="1.015" />
+                </div>
+              </div>
+
+              <div class="panel-section">
+                <div class="section-head">
+                  <h2>Mixamo Skeleton Inspector</h2>
+                  <button class="mini-btn" id="btn-copy-bones">Copy Report</button>
+                </div>
+                <div class="bone-stats" id="bone-stats"></div>
+                <pre class="bone-list" id="bone-list"></pre>
+              </div>
+            </div>
+
+            <!-- TAB 3: RANE PERFORMER & MIDI -->
+            <div class="tab-panel" id="tab-deck">
+              <div class="panel-section">
+                <div class="section-head">
+                  <h2>Visual Style &amp; Lighting</h2>
+                </div>
+                <div class="field-row">
+                  <label for="sel-waveform-theme">3.5&Prime; Platter Waveforms</label>
+                  <select id="sel-waveform-theme">
+                    <option value="serato">Serato Tri-Band (RGB)</option>
+                    <option value="amber">Studio Amber</option>
+                    <option value="cyan">Mono Cyan</option>
+                  </select>
+                </div>
+                <div class="field-row">
+                  <label for="sel-lighting-mood">Booth Lighting Rig</label>
+                  <select id="sel-lighting-mood">
+                    <option value="warm-club">Warm Club Key + Cyan Rim</option>
+                    <option value="dark-amber">Dark Underground Amber</option>
+                    <option value="daylight">Clean Studio Daylight</option>
+                  </select>
+                </div>
+                <div class="slider-row">
+                  <label for="slider-audio-gain">Audio Reactivity Gain</label>
+                  <span class="mono-readout" id="val-audio-gain">1.0x</span>
+                  <input type="range" id="slider-audio-gain" min="0.2" max="2.5" step="0.05" value="1.0" />
+                </div>
+              </div>
+
+              <div class="panel-section">
+                <div class="section-head">
+                  <h2>MIDI Sync &amp; Hardware Lights</h2>
+                </div>
+                <div class="btn-row">
+                  <button class="sub-btn primary-sub" id="btn-connect-midi">Connect USB MIDI</button>
+                  <button class="sub-btn primary-sub" id="btn-learn-midi" title="Guided 7-step calibration to map your exact Rane Performer crossfader, faders, pads & FX paddles">
+                    Calibrate MIDI (Learn)
+                  </button>
+                </div>
+                <div class="btn-row">
+                  <label class="sub-btn" for="input-midi">Load .MID</label>
+                  <input type="file" id="input-midi" accept=".mid,.midi" hidden />
+                  <button class="sub-btn" id="btn-test-midi">Test Lights</button>
+                  <button class="sub-btn" id="btn-clear-midi">Clear</button>
+                </div>
+                <div class="btn-row">
+                  <button class="sub-btn" id="btn-copy-midi-log">Copy MIDI Log</button>
+                  <button class="sub-btn" id="btn-download-midi-py">record_rane_midi.py</button>
+                </div>
+                <p class="midi-monitor mono-readout" id="midi-monitor">No MIDI connected (click Connect USB MIDI on GitHub Pages)</p>
+                <pre class="bone-list" id="midi-raw-log" style="max-height:92px;margin-top:6px;">Raw MIDI monitor waiting...</pre>
+              </div>
+
+              <div class="panel-section">
+                <div class="section-head">
+                  <h2>Manual Hardware Test</h2>
+                </div>
+                <div class="slider-row">
+                  <label for="slider-manual-xf">Crossfader Override</label>
+                  <span class="mono-readout" id="val-manual-xf">Auto</span>
+                  <input type="range" id="slider-manual-xf" min="-1" max="1" step="0.02" value="0" />
+                </div>
+                <div class="btn-row">
+                  <button class="sub-btn" id="btn-test-backspin">Test Backspin</button>
+                  <button class="sub-btn" id="btn-release-xf">Auto XF</button>
+                  <button class="sub-btn" id="btn-test-pads">Pulse Pads</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB 4: EXPORT & BLENDER BRIDGE -->
+            <div class="tab-panel" id="tab-export">
+              <div class="panel-section">
+                <div class="section-head">
+                  <h2>Video Render (60 FPS + Audio)</h2>
+                </div>
+                <p class="helper-copy">
+                  Captures the full 3D stage at 60 FPS with synced audio into a downloadable <code>.webm</code> ready for Twitch or OBS. Use keys <code>1</code>–<code>7</code> or Auto-Director during recording for live camera cuts!
+                </p>
+                <button class="full-btn primary-sub" id="btn-export-rec-toggle">
+                  Start 60fps Video Capture
+                </button>
+              </div>
+
+              <div class="panel-section">
+                <div class="section-head">
+                  <h2>Blender Motion Bridge</h2>
+                </div>
+                <p class="helper-copy">
+                  Capture frame-by-frame Mixamo bone rotations, white-stripe platter angles, and crossfader values as JSON, then import into Blender with the companion Python script for Cycles/Eevee rendering.
+                </p>
+                <div class="btn-stack">
+                  <button class="full-btn" id="btn-mocap-record">Start Motion JSON Capture</button>
+                  <button class="full-btn" id="btn-download-blender-py">Download blender_import_robodj.py</button>
+                </div>
+                <p class="midi-monitor mono-readout" id="mocap-status">0 frames captured</p>
+              </div>
+
+              <div class="panel-section" id="dev-zip-section">
+                <div class="section-head">
+                  <h2>GitHub Repo Package</h2>
+                </div>
+                <p class="helper-copy">
+                  Download the clean <strong>~120 KB</strong> <code>DJ-virtualizer.zip</code> source archive (all code, MIT license &amp; GitHub Pages workflow—models auto-download during GitHub Actions build!).
+                </p>
+                <a class="full-btn primary-sub" href="/__download_repo.zip" download="DJ-virtualizer.zip" style="display:block;text-align:center;text-decoration:none;">
+                  Download DJ-virtualizer.zip (~120 KB)
+                </a>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <div class="toast hidden" id="toast"></div>
+    <script type="module" src="/src/entry.js"></script>
+  </body>
+</html>
