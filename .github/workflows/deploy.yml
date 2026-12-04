@@ -1,0 +1,49 @@
+name: Deploy DJ Virtualizer to GitHub Pages
+
+on:
+  push:
+    branches: ['main']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: 'pages'
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - name: Stage MediaPipe WASM & Task Models
+        run: |
+          mkdir -p public/mediapipe/wasm public/mediapipe/models
+          cp node_modules/@mediapipe/tasks-vision/wasm/* public/mediapipe/wasm/
+          curl -fSL -o public/mediapipe/models/hand_landmarker.task \
+            https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+          curl -fSL -o public/mediapipe/models/pose_landmarker_full.task \
+            https://storage.googleapis.com/mediapipe-models/pose_landmarker_full/float16/1/pose_landmarker_full.task
+      - run: npm run build
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: './dist'
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
